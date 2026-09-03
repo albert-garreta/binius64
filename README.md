@@ -1,5 +1,50 @@
 ![Binius logo](assets/Logo.png "Binius logo")
 
+> **Fork notice.** This is a fork of [binius-zk/binius64](https://github.com/binius-zk/binius64)
+> (Irreducible's Binius64). Upstream is the source of truth. The `custom-benches` branch carries
+> this fork's additions on top of upstream `21b15d5b`: end-to-end integer-multiplication benches,
+> a wide-multiplication bench, inner-product / recurrence / ECDSA benches, iop-prover commit and
+> PCS-opening micro-benches, and a rayon-parallel verifier public-input sweep.
+
+## Main benchmark command: integer multiplications
+
+End-to-end proving (commitment, AND/MUL reductions, shift reduction, ring-switching, PCS opening)
+of `2^LOG_MULS` independent products `x_i * y_i = z_i`. Each run reports witness-generation,
+prove and verify time, proof size and peak memory.
+
+```bash
+export RUSTFLAGS="-C target-cpu=native"
+
+# 2^17 u32 multiplications: 32x32->64, operands range-checked to 32 bits
+# (1 MUL + 2 AND constraints per product)
+LOG_MULS=17 BITS=32 cargo bench -p binius-examples --bench intmul_triples
+
+# 2^17 u64 multiplications, low word only: 64x64 mod 2^64, no range check
+# (1 MUL constraint per product)
+LOG_MULS=17 BITS=64 cargo bench -p binius-examples --bench intmul_triples
+
+# 2^17 u64 multiplications with the full 128-bit product: 64x64->128
+# (1 MUL + 1 AND constraint per product)
+LOG_MULS=17 LIMBS=1 cargo bench -p binius-examples --bench bignum_mul
+```
+
+Notes:
+
+- Binius64's `imul` is always 64x64->128, so narrow operands are not cheaper. `BITS=32` costs
+  *more* than `BITS=64` because each operand is range-constrained to 32 bits.
+- `LOG_MULS` defaults to 20. `LOG_INV_RATE` (default 1) sets the Reed-Solomon rate. `LIMBS=2` on
+  `bignum_mul` gives 128x128->256, and `ZK=1` switches it to the zero-knowledge prover.
+- `--bench intmul_chain` proves a dependent chain of `2^LOG_MULS` multiplications mod 2^64 instead
+  of independent triples.
+- `cargo bench -p binius-prover --bench intmul` times only the IntMul GKR reduction, with no
+  commitment or PCS opening. Its proof size and verify time are not end-to-end costs.
+
+Other benches on this branch: `inner_product`, `inner_product_transposed`, `recurrence`, `ecdsa`,
+`circuit_build` (all `-p binius-examples`), and `commit_witness`, `pcs_open` (`-p binius-iop-prover`).
+The SHA-256 comparison bench used elsewhere is `HASH_MAX_BYTES=<bytes> cargo bench -p binius-examples --bench sha256`.
+
+---
+
 # Binius64
 
 Binius64 is a zero-knowledge succinct argument system (zk-SNARK), implemented in Rust. Binius64 is capable of proving arbitrary computations, expressed as non-deterministic circuits over 64-bit words.

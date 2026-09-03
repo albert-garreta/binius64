@@ -1,7 +1,7 @@
 // Copyright 2025 Irreducible Inc.
 //! Benchmark reporting utilities
 
-use std::env;
+use std::{env, time::Duration};
 
 use super::config::{DEFAULT_HASH_LOG_INV_RATE, DEFAULT_HASH_MAX_BYTES, DEFAULT_SIGN_LOG_INV_RATE};
 
@@ -12,6 +12,49 @@ pub fn print_benchmark_header(name: &str, params: &[(String, String)]) {
 		println!("  {}: {}", key, value);
 	}
 	println!("=======================================\n");
+}
+
+/// Print witness layout and preprocessing-data statistics.
+pub fn print_preprocessing_stats(
+	bench_name: &str,
+	committed_words: usize,
+	committed_bytes: usize,
+	scratch_words: usize,
+	scratch_bytes: usize,
+	total_witness_bytes: usize,
+	key_collection_bytes: usize,
+	setup_elapsed: Duration,
+) {
+	println!("\n{} Witness & Preprocessing:", bench_name);
+	println!(
+		"  Witness committed: {} ({} words × 8 bytes)",
+		format_memory(committed_bytes),
+		fmt_num(committed_words),
+	);
+	println!(
+		"  Witness scratch:   {} ({} words × 8 bytes, uncommitted)",
+		format_memory(scratch_bytes),
+		fmt_num(scratch_words),
+	);
+	println!("  Witness total:     {}", format_memory(total_witness_bytes));
+	println!(
+		"  KeyCollection:     {} (serialized prover preprocessing)",
+		format_memory(key_collection_bytes),
+	);
+	println!("  Setup time:        {:?} (Verifier::setup + Prover::setup)", setup_elapsed);
+}
+
+/// Format a usize with thousands separators.
+fn fmt_num(n: usize) -> String {
+	let s = n.to_string();
+	let mut out = String::with_capacity(s.len() + s.len() / 3);
+	for (i, c) in s.chars().rev().enumerate() {
+		if i > 0 && i % 3 == 0 {
+			out.push(',');
+		}
+		out.push(c);
+	}
+	out.chars().rev().collect()
 }
 
 /// Print proof size in consistent format

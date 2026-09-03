@@ -11,6 +11,7 @@ use binius_math::{
 	inner_product::inner_product_scalars,
 	multilinear::{eq::eq_ind_partial_eval_scalars, evaluate::evaluate_inplace_scalars},
 };
+use binius_utils::rayon::prelude::*;
 
 use super::{
 	SHIFT_VARIANT_COUNT,
@@ -130,7 +131,7 @@ pub fn evaluate_monster_multilinear_for_operation<F, E>(
 ) -> Result<E, Error>
 where
 	F: BinaryField,
-	E: FieldOps<Scalar = F> + From<F>,
+	E: FieldOps<Scalar = F> + From<F> + Send + Sync,
 {
 	let r_x_prime_tensor = eq_ind_partial_eval_scalars(r_x_prime);
 
@@ -162,7 +163,7 @@ where
 /// * `operand_coeffs` - Coefficients (λ powers) for batching operand evaluations
 /// * `r_x_prime_tensor` - Multilinear challenge tensor for constraint variables
 /// * `r_y_tensor` - Challenge tensor for word index variables
-fn evaluate_matrices<F: BinaryField, E: FieldOps<Scalar = F> + From<F>>(
+fn evaluate_matrices<F: BinaryField, E: FieldOps<Scalar = F> + From<F> + Send + Sync>(
 	operands: &[Vec<&Operand>],
 	operand_coeffs: &[E],
 	r_x_prime_tensor: &[E],
@@ -174,30 +175,52 @@ fn evaluate_matrices<F: BinaryField, E: FieldOps<Scalar = F> + From<F>>(
 
 	iter::zip(operand_coeffs, operands)
 		.map(|(coeff, constraint_operands)| {
+			// Parallel reduction over the per-operation constraint sweep — the verifier's
+			// single hottest loop (`Verify Public Input`), formerly single-threaded. Each
+			// constraint accumulates into a flat `SHIFT_VARIANT_COUNT * WORD_SIZE_BITS`
+			// (= 512) heap accumulator via char-2 field addition (associative +
+			// commutative), so the per-chunk `fold` + cross-chunk `reduce` is exact. A
+			// `Vec` (not a stack `[[E; 64]; 8]`) keeps rayon's recursive join frames
+			// pointer-sized; a by-value 8 KiB array overflows the worker stack.
+			let flat: Vec<E> = constraint_operands
+				.par_iter()
+				.zip(r_x_prime_tensor.par_iter())
+				.fold(
+					|| vec![E::zero(); SHIFT_VARIANT_COUNT * WORD_SIZE_BITS],
+					|mut acc: Vec<E>, (operand_terms, constraint_eval)| {
+						for ShiftedValueIndex {
+							value_index,
+							shift_variant,
+							amount,
+						} in *operand_terms
+						{
+							let shift_id = match shift_variant {
+								ShiftVariant::Sll => 0,
+								ShiftVariant::Slr => 1,
+								ShiftVariant::Sar => 2,
+								ShiftVariant::Rotr => 3,
+								ShiftVariant::Sll32 => 4,
+								ShiftVariant::Srl32 => 5,
+								ShiftVariant::Sra32 => 6,
+								ShiftVariant::Rotr32 => 7,
+							};
+							acc[shift_id * WORD_SIZE_BITS + *amount] +=
+								constraint_eval.clone() * &r_y_tensor[value_index.0 as usize];
+						}
+						acc
+					},
+				)
+				.reduce(
+					|| vec![E::zero(); SHIFT_VARIANT_COUNT * WORD_SIZE_BITS],
+					|mut a, b| {
+						for (a_s, b_s) in iter::zip(&mut a, b) {
+							*a_s += b_s;
+						}
+						a
+					},
+				);
 			let mut evals: [[E; WORD_SIZE_BITS]; SHIFT_VARIANT_COUNT] =
-				array::from_fn(|_| array::from_fn::<E, WORD_SIZE_BITS, _>(|_| E::zero()));
-			for (operand_terms, constraint_eval) in iter::zip(constraint_operands, r_x_prime_tensor)
-			{
-				for ShiftedValueIndex {
-					value_index,
-					shift_variant,
-					amount,
-				} in *operand_terms
-				{
-					let shift_id = match shift_variant {
-						ShiftVariant::Sll => 0,
-						ShiftVariant::Slr => 1,
-						ShiftVariant::Sar => 2,
-						ShiftVariant::Rotr => 3,
-						ShiftVariant::Sll32 => 4,
-						ShiftVariant::Srl32 => 5,
-						ShiftVariant::Sra32 => 6,
-						ShiftVariant::Rotr32 => 7,
-					};
-					evals[shift_id][*amount] +=
-						constraint_eval.clone() * &r_y_tensor[value_index.0 as usize];
-				}
-			}
+				array::from_fn(|s| array::from_fn(|w| flat[s * WORD_SIZE_BITS + w].clone()));
 
 			// Scale all evaluations by the batching coefficient.
 			for evals_op in &mut evals {

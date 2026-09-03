@@ -70,6 +70,38 @@ harness = false
 name = "sha512"
 harness = false
 
+[[bench]]
+name = "circuit_build"
+harness = false
+
+[[bench]]
+name = "recurrence"
+harness = false
+
+[[bench]]
+name = "intmul_chain"
+harness = false
+
+[[bench]]
+name = "intmul_triples"
+harness = false
+
+[[bench]]
+name = "inner_product"
+harness = false
+
+[[bench]]
+name = "inner_product_transposed"
+harness = false
+
+[[bench]]
+name = "bignum_mul"
+harness = false
+
+[[bench]]
+name = "ecdsa"
+harness = false
+
 [features]
 default = ["rayon"]
 perfetto = ["tracing-profile/perfetto"]

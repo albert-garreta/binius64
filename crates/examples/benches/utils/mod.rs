@@ -9,4 +9,5 @@ pub mod runner;
 #[allow(unused_imports)]
 pub use config::{HashBenchConfig, SignBenchConfig};
 pub use reporting::print_benchmark_header;
-pub use runner::{ExampleBenchmark, run_cs_benchmark};
+#[allow(unused_imports)]
+pub use runner::{ExampleBenchmark, run_cs_benchmark, run_cs_benchmark_zk};

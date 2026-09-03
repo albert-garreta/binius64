@@ -1,13 +1,20 @@
 // Copyright 2025 Irreducible Inc.
 pub mod bitcoin_block_contains_transaction;
 pub mod bitcoin_header_chain;
+pub mod bignum_mul;
 pub mod bitcoin_p2pkh;
 pub mod blake2b;
 pub mod blake2s;
 pub mod blake3_compress;
+pub mod ecdsa;
 pub mod ethsign;
 pub mod hashsign;
+pub mod inner_product;
+pub mod inner_product_transposed;
+pub mod intmul_chain;
+pub mod intmul_triples;
 pub mod keccak;
+pub mod recurrence;
 pub mod sha256;
 pub mod sha512;
 pub mod subset_sum;
